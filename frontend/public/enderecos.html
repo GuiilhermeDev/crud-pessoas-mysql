@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Endereços — Cadastro de Pessoas</title>
+  <meta name="description" content="Cadastro de endereços vinculados às pessoas.">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <header class="topo">
+    <h1>Endereços</h1>
+    <p>Cada endereço pertence a uma pessoa já cadastrada.</p>
+    <nav class="navegacao" aria-label="Cadastros">
+      <a href="./index.html">Pessoas</a>
+      <a href="./enderecos.html" aria-current="page">Endereços</a>
+    </nav>
+  </header>
+
+  <main class="conteudo">
+    <div id="mensagem" class="mensagem" role="status" aria-live="polite" hidden></div>
+
+    <section class="cartao" aria-labelledby="titulo-formulario">
+      <h2 id="titulo-formulario">Novo endereço</h2>
+
+      <p id="sem-pessoas" class="aviso-formulario" hidden>
+        Cadastre uma pessoa primeiro na página <a href="./index.html">Pessoas</a>.
+      </p>
+
+      <form id="form-endereco" class="formulario" novalidate>
+        <input type="hidden" id="endereco-id" name="id">
+
+        <div class="grade">
+          <div class="campo">
+            <label for="pessoa_id">Pessoa</label>
+            <select id="pessoa_id" name="pessoa_id" aria-describedby="erro-pessoa_id" required>
+              <option value="">Carregando pessoas...</option>
+            </select>
+            <p class="erro-campo" id="erro-pessoa_id" data-erro-de="pessoa_id" role="alert" hidden></p>
+          </div>
+
+          <div class="campo">
+            <label for="cep">CEP</label>
+            <input
+              type="text"
+              id="cep"
+              name="cep"
+              inputmode="numeric"
+              maxlength="9"
+              placeholder="00000-000"
+              autocomplete="postal-code"
+              aria-describedby="erro-cep"
+              required
+            >
+            <p class="erro-campo" id="erro-cep" data-erro-de="cep" role="alert" hidden></p>
+          </div>
+
+          <div class="campo">
+            <label for="logradouro">Logradouro</label>
+            <input
+              type="text"
+              id="logradouro"
+              name="logradouro"
+              maxlength="150"
+              placeholder="Rua, avenida..."
+              autocomplete="address-line1"
+              aria-describedby="erro-logradouro"
+              required
+            >
+            <p class="erro-campo" id="erro-logradouro" data-erro-de="logradouro" role="alert" hidden></p>
+          </div>
+
+          <div class="campo">
+            <label for="numero">Número</label>
+            <input
+              type="text"
+              id="numero"
+              name="numero"
+              maxlength="10"
+              placeholder="123 ou S/N"
+              autocomplete="off"
+              aria-describedby="erro-numero"
+              required
+            >
+            <p class="erro-campo" id="erro-numero" data-erro-de="numero" role="alert" hidden></p>
+          </div>
+
+          <div class="campo">
+            <label for="complemento">Complemento <span class="opcional">(opcional)</span></label>
+            <input
+              type="text"
+              id="complemento"
+              name="complemento"
+              maxlength="60"
+              placeholder="Apto, bloco..."
+              autocomplete="address-line2"
+              aria-describedby="erro-complemento"
+            >
+            <p class="erro-campo" id="erro-complemento" data-erro-de="complemento" role="alert" hidden></p>
+          </div>
+
+          <div class="campo">
+            <label for="bairro">Bairro</label>
+            <input
+              type="text"
+              id="bairro"
+              name="bairro"
+              maxlength="80"
+              autocomplete="off"
+              aria-describedby="erro-bairro"
+              required
+            >
+            <p class="erro-campo" id="erro-bairro" data-erro-de="bairro" role="alert" hidden></p>
+          </div>
+
+          <div class="campo">
+            <label for="cidade">Cidade</label>
+            <input
+              type="text"
+              id="cidade"
+              name="cidade"
+              maxlength="80"
+              autocomplete="address-level2"
+              aria-describedby="erro-cidade"
+              required
+            >
+            <p class="erro-campo" id="erro-cidade" data-erro-de="cidade" role="alert" hidden></p>
+          </div>
+
+          <div class="campo">
+            <label for="uf">UF</label>
+            <select id="uf" name="uf" aria-describedby="erro-uf" required>
+              <option value="">Selecione</option>
+            </select>
+            <p class="erro-campo" id="erro-uf" data-erro-de="uf" role="alert" hidden></p>
+          </div>
+        </div>
+
+        <div class="acoes-formulario">
+          <button type="submit" id="botao-salvar" class="botao-primario">Cadastrar</button>
+          <button type="button" id="botao-cancelar" class="botao-secundario" hidden>Cancelar edição</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="cartao" aria-labelledby="titulo-listagem">
+      <h2 id="titulo-listagem">Endereços cadastrados</h2>
+
+      <div class="tabela-rolagem">
+        <table id="tabela-enderecos">
+          <thead>
+            <tr>
+              <th scope="col">Pessoa</th>
+              <th scope="col">CEP</th>
+              <th scope="col">Endereço</th>
+              <th scope="col">Bairro</th>
+              <th scope="col">Cidade/UF</th>
+              <th scope="col">Ações</th>
+            </tr>
+          </thead>
+          <tbody id="corpo-tabela"></tbody>
+        </table>
+      </div>
+
+      <p id="estado-vazio" class="estado-vazio" hidden>
+        Nenhum endereço cadastrado ainda. Use o formulário acima para começar.
+      </p>
+      <p id="contador" class="contador"></p>
+    </section>
+  </main>
+
+  <footer class="rodape">
+    Projeto didático: os dados informados aqui não devem ser usados em ambiente real.
+  </footer>
+
+  <script type="module" src="./js/enderecos.js"></script>
+</body>
+</html>

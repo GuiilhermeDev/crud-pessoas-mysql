@@ -1,0 +1,270 @@
+ERROS ENCONTRADOS NO CÓDIGO — CRUD de Pessoas
+================================================
+
+Trabalho de Desenvolvimento de Software (prof. Richard).
+
+Este arquivo lista os erros encontrados na versão ORIGINAL do projeto.
+Para cada um: onde está (arquivo:linha na versão original), o que acontece,
+como reproduzir e o que foi feito. Os itens marcados [CORRIGIDO] foram
+consertados nesta entrega e, quando possível, ganharam um teste automatizado
+que falharia no código antigo. Os itens [DOCUMENTADO] ficaram registrados
+como limitação conhecida.
+
+Resumo
+------
+  #   Gravidade  Onde                                   Situação
+  1   Alta       PdoPessoaRepository.php:71             CORRIGIDO
+  2   Média      PdoPessoaRepository.php:22             CORRIGIDO
+  3   Média      PdoPessoaRepository.php:65             CORRIGIDO
+  4   Média      ErrorHandler.php:120-126               CORRIGIDO
+  5   Média      ErrorHandler.php:94-97                 CORRIGIDO
+  6   Média      Request.php:72                         CORRIGIDO
+  7   Média      app.js:30-33 (frontend)                CORRIGIDO
+  8   Baixa      PessoaValidator.php:73 / validador.js:7  CORRIGIDO
+  9   Baixa      validador.js:19 e 23                   CORRIGIDO
+  10  Baixa      app.js:79-80 (frontend)                CORRIGIDO
+  11  Baixa      index.html:94 (frontend)               CORRIGIDO
+  12  Baixa      tabela.js:8 (frontend)                 CORRIGIDO
+  13  Baixa      docker/entrypoint.sh:17                CORRIGIDO
+  14  Baixa      Bootstrap.php:37-38                    DOCUMENTADO
+  15  Baixa      ResponseEmitter.php:24-31              DOCUMENTADO
+  16  Baixa      frontend/public/js/config.js:6         DOCUMENTADO
+  17  Baixa      docker-compose.yml (healthcheck)       DOCUMENTADO
+  18  Projeto    SQLite em arquivo (Connection.php)     CORRIGIDO (troca p/ MySQL)
+
+
+1) Salvar um cadastro sem alterar nada responderia 404 ("Pessoa não encontrada")
+--------------------------------------------------------------------------------
+Onde: backend/src/Repository/PdoPessoaRepository.php:71
+      (e o comentário de backend/src/Repository/PessoaRepository.php:11)
+
+O método atualizar() decide se a pessoa existe por `rowCount() > 0`. No
+SQLite o rowCount() do UPDATE conta as linhas ENCONTRADAS. No MySQL/MariaDB
+ele conta as linhas que MUDARAM. Resultado: ao trocar o banco (como o próprio
+comentário da interface promete ser possível "sem alterar as regras de
+negócio"), clicar em "Salvar alterações" sem mudar nenhum campo devolveria
+false -> PessoaService lança NotFoundException -> a API responde 404 para uma
+pessoa que existe.
+
+Correção: a conexão MySQL usa PDO::MYSQL_ATTR_FOUND_ROWS => true
+(backend/src/Database/Connection.php), que faz o rowCount() contar linhas
+encontradas. Testes: contrato.php ("atualizar sem mudar nada também devolve
+true") e casos/crud.php ("salvar sem alterar nada responde 200, não 404").
+
+
+2) Ordenação da lista errada para nomes com acento
+--------------------------------------------------
+Onde: backend/src/Repository/PdoPessoaRepository.php:22
+      `ORDER BY nome COLLATE NOCASE`
+
+O NOCASE do SQLite só ignora maiúsculas/minúsculas das letras ASCII (A-Z).
+Letras acentuadas são comparadas pelo código Unicode, que é maior que o do
+"z". Reproduzir: cadastre "Zeca", "Bruno" e "Álvaro" — a lista mostrava
+Bruno, Zeca, Álvaro (Álvaro por último). Em português isso é comum (Ângela,
+Érica, Ítalo, Óscar, Úrsula...).
+
+Correção: no MySQL as tabelas usam a collation utf8mb4_unicode_ci, que ignora
+maiúsculas E acentos; a consulta virou `ORDER BY nome, id`. Teste:
+grupos/mysql.php ("ordena por nome ignorando acentos e maiúsculas").
+
+
+3) SQL preso ao SQLite
+----------------------
+Onde: backend/src/Repository/PdoPessoaRepository.php:65 (strftime) e :22
+      (COLLATE NOCASE); backend/database/schema.sql (AUTOINCREMENT, strftime);
+      backend/src/Database/Connection.php:19-20 (PRAGMA)
+
+`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`, `COLLATE NOCASE`, `AUTOINCREMENT`
+e `PRAGMA` só existem no SQLite. Junto com o item 1, isso desmente o
+comentário da interface PessoaRepository de que dava para trocar o banco sem
+mexer no resto.
+
+Correção: esquema reescrito para MySQL (AUTO_INCREMENT, DATETIME com
+DEFAULT/ON UPDATE CURRENT_TIMESTAMP, InnoDB, utf8mb4); a data de atualização
+passou a ser mantida pelo próprio banco.
+
+
+4) Qualquer valor contendo "cpf" virava "CPF duplicado"
+-------------------------------------------------------
+Onde: backend/src/Http/ErrorHandler.php:120-126 (isCpfUniqueViolation)
+
+A detecção do conflito de CPF procurava a palavra "cpf" em QUALQUER parte da
+mensagem do banco. No MySQL a mensagem traz o valor repetido:
+  Duplicate entry 'joao.cpf@x.com' for key 'pessoas.uq_email'
+Isso seria respondido como cpf_conflict ("Já existe uma pessoa cadastrada com
+este CPF"), apontando o campo errado para o usuário.
+
+Correção: procura o NOME da restrição (uq_pessoas_cpf no MySQL, pessoas.cpf no
+SQLite), não a palavra solta. Teste: grupos/erros.php ("valor contendo "cpf"
+em outra restrição não vira cpf_conflict").
+
+
+5) Violação de integridade virava erro 500 em outros bancos
+-----------------------------------------------------------
+Onde: backend/src/Http/ErrorHandler.php:94-97 (isIntegrityViolation)
+
+Comparava o SQLSTATE com '23000' exatamente. MySQL e SQLite usam 23000, mas o
+PostgreSQL (uma das opções do trabalho) usa códigos específicos da mesma
+classe: 23505 (unique), 23503 (chave estrangeira), 23502 (not null). Nesses
+bancos um CPF duplicado em corrida virava "Erro interno do servidor" (500).
+
+Correção: compara o prefixo da classe ('23'). Teste: grupos/erros.php
+("SQLSTATE 23505 (PostgreSQL) também é conflito de integridade").
+
+
+6) JSON válido que não é objeto era tratado como formulário vazio
+-----------------------------------------------------------------
+Onde: backend/src/Http/Request.php:72
+      `return is_array($decoded) ? $decoded : [];`
+
+Enviar `"Maria"`, `42` ou `[1, 2]` com Content-Type: application/json
+respondia 422 dizendo que todos os campos estavam vazios (ou tratava a lista
+como dados). O problema real é o formato do corpo.
+
+Correção: corpo JSON que não é objeto responde 400 invalid_json ("O corpo da
+requisição deve ser um objeto JSON."). Teste: casos/enderecos.php
+(testeJsonNaoObjeto).
+
+
+7) Backend fora do ar aparecia como "Nenhuma pessoa cadastrada"
+---------------------------------------------------------------
+Onde: frontend/public/js/app.js:30-33
+
+Em caso de erro ao listar, o código chamava renderizarTabela([]), que mostra
+"Nenhuma pessoa cadastrada ainda" e "0 pessoas cadastradas." — informação
+falsa: os cadastros existem, a API é que não respondeu. Reproduzir: parar o
+container do backend e recarregar a página.
+
+Correção: nova função exibirFalhaAoCarregar() mostra "Não foi possível
+carregar os cadastros." na tabela, sem estado vazio nem contador.
+
+
+8) Nomes com acento "decomposto" eram recusados
+-----------------------------------------------
+Onde: backend/src/Domain/PessoaValidator.php:73 e
+      frontend/public/js/validador.js:7  (`/^[\p{L}][\p{L} '.-]*$/u`)
+
+Um acento pode ser gravado como caractere único (é = U+00E9, forma NFC) ou
+como letra + acento combinante (e + U+0301, forma NFD — comum ao colar texto
+vindo do macOS ou de PDFs). O acento combinante é \p{M}, não \p{L}, então
+"José" em NFD dava "O nome contém caracteres inválidos." mesmo parecendo
+idêntico na tela.
+
+Correção: o padrão aceita \p{M} depois da primeira letra, no backend e no
+frontend. Testes nas duas suítes ("aceita nome com acento combinante (NFD)").
+
+
+9) Frontend e backend contavam o tamanho do nome de jeitos diferentes
+---------------------------------------------------------------------
+Onde: frontend/public/js/validador.js:19 e 23 (`valor.length`)
+
+O backend usa mb_strlen (conta caracteres Unicode); o frontend usava
+String.length (conta unidades UTF-16). Para letras fora do plano básico
+(\p{L} com 2 unidades UTF-16) os limites de 3 e 120 caracteres divergiam e o
+usuário via o erro só depois do envio.
+
+Correção: o frontend conta com [...valor].length (pontos de código), igual ao
+mb_strlen.
+
+
+10) Formulário preso em "modo edição" após a pessoa ser excluída
+----------------------------------------------------------------
+Onde: frontend/public/js/app.js:79-80
+
+Se a pessoa em edição fosse excluída em outra aba (ou por outro usuário), o
+"Salvar alterações" recebia 404 e o formulário continuava apontando para o id
+inexistente; todo novo envio dava 404 até clicar em "Cancelar edição".
+
+Correção: no 404 durante uma edição, o formulário é limpo e a lista
+recarregada (o aviso de erro continua aparecendo).
+
+
+11) Mensagem "Revise os campos" aparecia longe do formulário
+------------------------------------------------------------
+Onde: frontend/public/index.html:94
+
+A área de mensagens ficava dentro do cartão da LISTAGEM, abaixo do
+formulário. Ao enviar com erro, o aviso aparecia fora da área visível (em
+telas menores era preciso rolar para vê-lo).
+
+Correção: a área #mensagem foi para o topo do conteúdo, acima dos dois
+cartões (nas duas páginas).
+
+
+12) Número de colunas duplicado no código
+-----------------------------------------
+Onde: frontend/public/js/ui/tabela.js:8  (`const TOTAL_COLUNAS = 5;`)
+
+O colSpan da linha "Carregando..." era fixo em 5, repetindo a informação do
+<thead>. Ao adicionar colunas (como nesta entrega) a linha ficava menor que a
+tabela se ninguém lembrasse de mudar a constante.
+
+Correção: o total é lido do cabeçalho da tabela (#tabela-pessoas thead th).
+
+
+13) CMD do Dockerfile era ignorado
+----------------------------------
+Onde: backend/docker/entrypoint.sh:17
+      `exec docker-php-entrypoint apache2-foreground`
+
+O entrypoint chamava apache2-foreground fixo em vez de "$@". Qualquer comando
+passado ao container (docker run ... php -v, ou `command:` no compose) era
+ignorado e o Apache subia de qualquer jeito.
+
+Correção: `exec docker-php-entrypoint "$@"` (o CMD padrão continua sendo
+apache2-foreground).
+
+
+14) Preflight (OPTIONS) responde 204 para qualquer caminho   [DOCUMENTADO]
+-------------------------------------------------------------------------
+Onde: backend/src/Bootstrap.php:37-38
+
+Todo OPTIONS recebe 204, inclusive para rotas que não existem
+(OPTIONS /qualquer-coisa) e para origens não autorizadas. Não abre brecha
+(sem os cabeçalhos CORS o navegador bloqueia a chamada real), mas o ideal
+seria 404 para rota inexistente. Mantido para não mudar o contrato coberto
+pelos testes de CORS.
+
+
+15) Falha ao gerar o JSON devolve resposta vazia com status de sucesso
+                                                             [DOCUMENTADO]
+----------------------------------------------------------------------------
+Onde: backend/src/Http/ResponseEmitter.php:24-31
+
+Se json_encode falhar, o status (ex.: 200) e os cabeçalhos já foram enviados;
+o erro só vai para o log e o cliente recebe 200 com corpo vazio. O frontend
+trata isso ("o corpo não é JSON"), mas o certo seria serializar antes de
+enviar o status e responder 500. Na prática não acontece hoje, porque todos os
+dados são texto UTF-8 válido.
+
+
+16) Endereço da API fixo em localhost                        [DOCUMENTADO]
+---------------------------------------------------------------------------
+Onde: frontend/public/js/config.js:6  (`'http://localhost:8081'`)
+
+Abrir o frontend de outro computador da rede (http://IP:8080) não funciona:
+o navegador desse computador tenta falar com o "localhost" dele. Também é
+preciso incluir a nova origem em CORS_ALLOWED_ORIGINS. Para uso em sala
+(tudo na mesma máquina) está correto.
+
+
+17) Healthcheck do backend não verifica o banco               [DOCUMENTADO]
+---------------------------------------------------------------------------
+Onde: docker-compose.yml (healthcheck do serviço backend)
+
+/health responde "ok" sem tocar no banco (decisão proposital, ver Routes.php),
+então o container aparece "healthy" mesmo se o banco cair depois. Nesta
+entrega o backend só sobe depois que o MySQL está saudável (depends_on com
+condition: service_healthy) e o init-db.php espera o banco aceitar conexões.
+
+
+18) SQLite em arquivo dentro do container da API                 [CORRIGIDO]
+---------------------------------------------------------------------------
+Onde: backend/src/Database/Connection.php, docker-compose.yml (DB_PATH)
+
+Não é um bug pontual, e sim uma limitação de projeto: o SQLite trava o
+arquivo inteiro em cada escrita (dois POSTs simultâneos podem dar "database
+is locked" depois dos 5 s de busy_timeout), não pode ser acessado por mais de
+um container e não tem usuário/senha. Foi o motivo do item de 8,0 pontos do
+trabalho: o banco foi trocado para MySQL 8.4 (container próprio, volume
+db-data, usuário dedicado), detalhes no README.md.

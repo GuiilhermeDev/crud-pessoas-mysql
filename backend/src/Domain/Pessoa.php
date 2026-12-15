@@ -1,0 +1,86 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain;
+
+/**
+ * Entidade de domínio: não conhece HTTP nem banco de dados.
+ *
+ * Campos novos nesta versão: e-mail, telefone (opcional, só dígitos com DDD)
+ * e data de nascimento (AAAA-MM-DD).
+ */
+final class Pessoa
+{
+    public function __construct(
+        private readonly ?int $id,
+        private readonly string $nome,
+        private readonly Cpf $cpf,
+        private readonly string $rg,
+        private readonly string $nomeGenitora,
+        private readonly string $email,
+        private readonly string $telefone,
+        private readonly string $dataNascimento,
+    ) {
+    }
+
+    public function id(): ?int
+    {
+        return $this->id;
+    }
+
+    public function nome(): string
+    {
+        return $this->nome;
+    }
+
+    public function cpf(): Cpf
+    {
+        return $this->cpf;
+    }
+
+    public function rg(): string
+    {
+        return $this->rg;
+    }
+
+    public function nomeGenitora(): string
+    {
+        return $this->nomeGenitora;
+    }
+
+    public function email(): string
+    {
+        return $this->email;
+    }
+
+    /** Só dígitos (DDD + número); string vazia quando não informado. */
+    public function telefone(): string
+    {
+        return $this->telefone;
+    }
+
+    /** Data no formato ISO AAAA-MM-DD. */
+    public function dataNascimento(): string
+    {
+        return $this->dataNascimento;
+    }
+
+    /**
+     * Devolve uma cópia com o identificador atribuído pela persistência.
+     * Mantém a entidade imutável, sem expor setter.
+     */
+    public function comId(int $id): self
+    {
+        return new self(
+            $id,
+            $this->nome,
+            $this->cpf,
+            $this->rg,
+            $this->nomeGenitora,
+            $this->email,
+            $this->telefone,
+            $this->dataNascimento,
+        );
+    }
+}

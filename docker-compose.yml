@@ -1,0 +1,123 @@
+name: crud-pessoas
+
+# Banco de dados: MySQL 8.4 (substitui o SQLite em arquivo da versão original).
+# As credenciais abaixo são de desenvolvimento — troque-as em qualquer ambiente real.
+x-banco: &banco
+  DB_HOST: db
+  DB_PORT: "3306"
+  DB_NAME: crud_pessoas
+  DB_USER: crud
+  DB_PASSWORD: crud_senha
+
+services:
+  db:
+    image: mysql:8.4
+    container_name: crud-pessoas-db
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: root_senha
+      MYSQL_DATABASE: crud_pessoas
+      MYSQL_USER: crud
+      MYSQL_PASSWORD: crud_senha
+      TZ: UTC
+    ports:
+      # 3307 no host para não brigar com um MySQL que já esteja instalado na máquina.
+      - "3307:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+      # Scripts rodados só na primeira subida (volume vazio): cria o banco de testes.
+      - ./backend/docker/mysql-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # -h 127.0.0.1 força TCP: durante a inicialização o MySQL roda sem rede,
+      # então o ping só passa quando o servidor definitivo está aceitando conexões.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot_senha"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+
+  backend:
+    build:
+      context: ./backend
+    container_name: crud-pessoas-backend
+    environment:
+      <<: *banco
+      CORS_ALLOWED_ORIGINS: "http://localhost:8080,http://127.0.0.1:8080"
+    ports:
+      - "8081:80"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - php
+        - -r
+        - "exit(@file_get_contents('http://127.0.0.1/health') === false ? 1 : 0);"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: crud-pessoas-frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Suítes automatizadas: `docker compose --profile testes run --rm unidade`
+  # (unidade + contrato contra o MySQL de testes) e `... run --rm testes`
+  # (HTTP no container). A imagem é a do backend porque a php:8.3-cli pura
+  # não traz a extensão pdo_mysql.
+  unidade:
+    build:
+      context: ./backend
+    profiles: ["testes"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *banco
+      DB_NAME: crud_pessoas_teste
+    volumes:
+      - ./backend:/app:ro
+    entrypoint: ["php"]
+    command: ["/app/tests/unidade.php"]
+
+  testes:
+    build:
+      context: ./backend
+    profiles: ["testes"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      APP_URL: http://backend
+      ORIGEM_PERMITIDA: http://localhost:8080
+    volumes:
+      - ./backend:/app:ro
+    entrypoint: ["php"]
+    command: ["/app/tests/rodar.php"]
+
+  # Suíte do frontend: Node puro, sem npm install — só os arquivos montados.
+  frontend-testes:
+    image: node:22-alpine
+    profiles: ["testes"]
+    working_dir: /app
+    volumes:
+      - ./frontend:/app:ro
+    command: node tests/rodar.js
+
+volumes:
+  db-data:

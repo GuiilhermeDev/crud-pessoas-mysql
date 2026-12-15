@@ -1,0 +1,6 @@
+var/
+.git/
+.idea/
+.vscode/
+Dockerfile
+.dockerignore

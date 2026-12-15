@@ -1,0 +1,5 @@
+# Scripts e arquivos usados dentro dos containers Linux precisam de LF:
+# com CRLF o entrypoint.sh falha ("/bin/sh^M: not found") ao clonar no Windows.
+* text=auto eol=lf
+*.pdf binary
+*.jpg binary
